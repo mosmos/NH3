@@ -92,99 +92,117 @@ def update_status_teina(
             conn.close()
 
 
-def bump_spatial_versions(
-    sde_connection: str,
-    id_hesder: str,
-    k_sug_mapa: int,
-    current_id_teina: Optional[int] = None,
-) -> int:
-    """
-    Before writing new features (always version=0), promote the existing
-    version=0 rows in both spatial tables to their real historical version.
+STAGING_VERSION = -1
+_SPATIAL_TABLES = (
+    "DBO.NH_TG_HESDERIM_MUTSAOT",
+    "DBO.NH_TG_HESDERIM",
+    "DBO.NH_TG_HESDER_MUTSAOT_SHUMA",
+)
 
-    Real historical version = MAX(version WHERE version > 0) + 1, or 1 if
-    no prior historical rows exist.
 
-    Returns the bump-to version number (i.e. what the old 0 became), or 0
-    if there were no version=0 rows to bump.
-    """
-    logger.info(
-        "Bumping version=0 rows in spatial tables for id_hesder=%s k_sug_mapa=%s",
-        id_hesder, k_sug_mapa,
-    )
+def promote_staged_versions(
+    sde_connection: str, id_hesder: str, k_sug_mapa: int, id_teina: int,
+    expected_parcel_count: int,
+) -> None:
+    """Replace current spatial rows only after the whole import has succeeded."""
+    conn_str = get_connection_string_from_sde(sde_connection)
+    if not conn_str:
+        raise RuntimeError("Failed to get connection string for spatial promotion")
+
+    conn = pyodbc.connect(conn_str)
+    cursor = None
     try:
-        conn_str = get_connection_string_from_sde(sde_connection)
-        if not conn_str:
-            logger.error("Failed to get connection string for version bump")
-            return 0
-
-        conn = pyodbc.connect(conn_str)
         cursor = conn.cursor()
+        # Serialize promotions for the same dossier and map type.
+        cursor.execute(
+            "SELECT id_teina, real_version, version "
+            "FROM dbo.nh_t_teinat_mapot_hesder WITH (UPDLOCK, HOLDLOCK) "
+            "WHERE id_hesder = ? AND k_sug_mapa = ?",
+            (id_hesder, k_sug_mapa),
+        )
+        submissions = cursor.fetchall()
+        current = next((row for row in submissions if row[0] == id_teina), None)
+        if current is None or current[1] is None:
+            raise RuntimeError(f"Submission {id_teina} does not match the dossier and map type")
+        if any(row[2] == 0 and row[1] is None for row in submissions):
+            raise RuntimeError("Cannot determine the current submission's real_version")
+        if any(
+            row[2] == 0 and (row[1], row[0]) > (current[1], current[0])
+            for row in submissions
+        ):
+            raise RuntimeError(f"A newer submission is already current for id_teina={id_teina}")
 
-        bump_to = None
-
-        # Spatial tables: bump version=0 → MAX(historical)+1
-        for table in ("DBO.NH_TG_HESDERIM_MUTSAOT", "DBO.NH_TG_HESDERIM", "DBO.NH_TG_HESDER_MUTSAOT_SHUMA"):
+        for index, table in enumerate(_SPATIAL_TABLES):
+            if index < 2:
+                cursor.execute(
+                    f"SELECT COUNT(*) FROM {table} "
+                    "WHERE id_hesder = ? AND k_sug_mapa = ? AND id_teina = ? AND version = ?",
+                    (id_hesder, k_sug_mapa, id_teina, STAGING_VERSION),
+                )
+                expected_count = expected_parcel_count if index == 0 else 1
+                if cursor.fetchone()[0] != expected_count or expected_count < 1:
+                    raise RuntimeError(f"Unexpected staged row count in {table} for id_teina={id_teina}")
             cursor.execute(
                 f"SELECT ISNULL(MAX(version), 0) FROM {table} "
-                f"WHERE id_hesder = ? AND k_sug_mapa = ? AND version > 0",
+                "WHERE id_hesder = ? AND k_sug_mapa = ? AND version > 0",
                 (id_hesder, k_sug_mapa),
             )
-            row = cursor.fetchone()
-            max_historical = row[0] if row is not None else 0
-            table_bump_to = max_historical + 1
-
+            next_version = cursor.fetchone()[0] + 1
             cursor.execute(
                 f"UPDATE {table} SET version = ? "
-                f"WHERE id_hesder = ? AND k_sug_mapa = ? AND version = 0",
-                (table_bump_to, id_hesder, k_sug_mapa),
+                "WHERE id_hesder = ? AND k_sug_mapa = ? AND version = 0",
+                (next_version, id_hesder, k_sug_mapa),
             )
-            rows = cursor.rowcount
-            if rows > 0:
-                logger.info("Bumped %s row(s) in %s: version 0 -> %s", rows, table, table_bump_to)
-                bump_to = table_bump_to
-            else:
-                logger.info("No version=0 rows to bump in %s", table)
-
-        # Tracking table: bump version=0 → real_version for all previous rows.
-        # The newly inserted row (current_id_teina) must stay at version=0.
-        tracking_table = "dbo.nh_t_teinat_mapot_hesder"
-        if current_id_teina is not None:
             cursor.execute(
-                f"UPDATE {tracking_table} SET version = real_version "
-                f"WHERE id_hesder = ? AND k_sug_mapa = ? AND version = 0 AND id_teina <> ?",
-                (id_hesder, k_sug_mapa, current_id_teina),
+                f"UPDATE {table} SET version = 0 "
+                "WHERE id_hesder = ? AND k_sug_mapa = ? AND id_teina = ? AND version = ?",
+                (id_hesder, k_sug_mapa, id_teina, STAGING_VERSION),
             )
-        else:
-            cursor.execute(
-                f"UPDATE {tracking_table} SET version = real_version "
-                f"WHERE id_hesder = ? AND k_sug_mapa = ? AND version = 0",
-                (id_hesder, k_sug_mapa),
-            )
-        rows = cursor.rowcount
-        if rows > 0:
-            logger.info("Bumped %s row(s) in %s: version 0 -> real_version", rows, tracking_table)
-        else:
-            logger.info("No version=0 rows to bump in %s", tracking_table)
 
+        cursor.execute(
+            "UPDATE dbo.nh_t_teinat_mapot_hesder SET version = real_version "
+            "WHERE id_hesder = ? AND k_sug_mapa = ? AND version = 0 AND id_teina <> ?",
+            (id_hesder, k_sug_mapa, id_teina),
+        )
+        cursor.execute(
+            "UPDATE dbo.nh_t_teinat_mapot_hesder SET version = 0 "
+            "WHERE id_hesder = ? AND k_sug_mapa = ? AND id_teina = ?",
+            (id_hesder, k_sug_mapa, id_teina),
+        )
         conn.commit()
-        return bump_to or 0
-
-    except pyodbc.Error as e:
-        logger.error("Database error during version bump: %s", e)
-        if conn:
-            conn.rollback()
-        return 0
-    except Exception as e:
-        logger.error("Error during version bump: %s\n%s", e, traceback.format_exc())
-        if conn:
-            conn.rollback()
-        return 0
+        logger.info("Promoted staged spatial rows for id_teina=%s", id_teina)
+    except Exception:
+        conn.rollback()
+        raise
     finally:
-        if cursor:
+        if cursor is not None:
             cursor.close()
-        if conn:
-            conn.close()
+        conn.close()
+
+
+def discard_staged_rows(sde_connection: str, id_teina: int) -> None:
+    """Delete only the failed job's staged spatial rows."""
+    conn_str = get_connection_string_from_sde(sde_connection)
+    if not conn_str:
+        raise RuntimeError("Failed to get connection string for staged-row cleanup")
+
+    conn = pyodbc.connect(conn_str)
+    cursor = None
+    try:
+        cursor = conn.cursor()
+        for table in _SPATIAL_TABLES:
+            cursor.execute(
+                f"DELETE FROM {table} WHERE id_teina = ? AND version = ?",
+                (id_teina, STAGING_VERSION),
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        if cursor is not None:
+            cursor.close()
+        conn.close()
 
 
 if __name__ == "__main__":
