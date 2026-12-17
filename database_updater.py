@@ -1,35 +1,21 @@
 import logging
 import traceback
 import pyodbc
-import arcpy
 from typing import Optional
 
-from config import DB_PASSWORD, DB_USER
+from config import SQL_CONNECTIONS_BY_SDE
 
 logger = logging.getLogger(__name__)
 
 _STATUS_TEXT = {1: "Job Started", 4: "Completed Successfully", 5: "Error"}
 
 
-def get_connection_string_from_sde(
-    sde_connection: str,
-    db_user: str = DB_USER,
-    db_password: str = DB_PASSWORD,
-) -> Optional[str]:
-    try:
-        desc = arcpy.Describe(sde_connection)
-        props = desc.connectionProperties
-        conn_str = (
-            f"Driver={{ODBC Driver 17 for SQL Server}};"
-            f"Server={props.server};"
-            f"Database={props.database};"
-            f"UID={db_user};PWD={db_password};"
-        )
-        logger.info("[ODBC] Connection string built for server=%s database=%s", props.server, props.database)
-        return conn_str
-    except Exception as e:
-        logger.error("[ODBC] Error getting connection string: %s\n%s", e, traceback.format_exc())
+def get_connection_string_from_sde(sde_connection: str) -> Optional[str]:
+    conn_str = SQL_CONNECTIONS_BY_SDE.get(sde_connection)
+    if conn_str is None:
+        logger.error("[ODBC] No SQL connection configured for SDE file %s", sde_connection)
         return None
+    return conn_str
 
 
 def update_status_teina(

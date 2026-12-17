@@ -277,17 +277,17 @@ Direct ODBC connection (pyodbc). Used only for the status UPDATE to avoid SDE ed
 
 | Item | Location | Value |
 |---|---|---|
-| Destination SDE connection file | `config.py` | PPR: `SDE_TEST01_730_3_ppr.sde`; PROD: `SDE01_730_3_prod.sde` |
+| Destination SDE/SQL connections | `config.py` | Separate PPR and PROD SDE files and SQL Server connection strings |
 | Chelkot source | `config.py` | Direct SQL (pyodbc), no `.sde` file: `CHELKOT_SQL_SERVER`/`CHELKOT_SQL_DATABASE`/`CHELKOT_SQL_TABLE` |
 | Python executable | `config.py` | `C:\Program Files\ArcGIS\Pro\bin\Python\envs\arcgispro-py3\python.exe` |
-| DB credentials | `database_updater.py` | `UID=nh; PWD=nh` (hardcoded) |
-| ODBC driver | `database_updater.py` | `ODBC Driver 17 for SQL Server` |
+| DB credentials | `config_local.py` or environment variables | Local credentials stay untracked; see `NH_<ENV>_<CREDENTIAL>` variables in `config.py` |
+| ODBC driver | `config.py` | `ODBC Driver 17 for SQL Server` |
 
 ---
 
 ## Known Issues / Notes
 
-- **Credentials in config.py** — `DB_USER`/`DB_PASSWORD` live in `config.py` which is gitignored. Copy `config.example.py` → `config.py` and fill in values before running.
+- **Local credentials** — Keep credentials in the ignored `config_local.py` file or set the corresponding `NH_<ENV>_<CREDENTIAL>` environment variables. Do not commit `config_local.py`.
 - **No concurrency guard on PK generation** — `calculate_next_id_teina` uses `MAX+1`. Simultaneous requests could produce duplicate `id_teina` values. Mitigation: use a DB sequence or `IDENTITY` column.
 
 ---

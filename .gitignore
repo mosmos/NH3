@@ -1,5 +1,5 @@
-# Local configuration — contains DB credentials and machine-specific paths
-config.py
+# Local-only database credentials
+config_local.py
 
 # ArcGIS SDE connection files — contain server/database connection info
 *.sde

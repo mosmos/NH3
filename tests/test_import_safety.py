@@ -12,9 +12,8 @@ pyodbc_stub = types.ModuleType("pyodbc")
 pyodbc_stub.Error = type("OdbcError", (Exception,), {})
 pyodbc_stub.connect = MagicMock()
 config_stub = types.ModuleType("config")
-config_stub.DB_USER = "test"
-config_stub.DB_PASSWORD = "test"
 config_stub.SDE_CONNECTION = "test.sde"
+config_stub.SQL_CONNECTIONS_BY_SDE = {"test.sde": "test"}
 config_stub.CHELKOT_SQL_SERVER = "test-server"
 config_stub.CHELKOT_SQL_DATABASE = "test-db"
 config_stub.CHELKOT_SQL_TABLE = "dbo.test"
@@ -258,6 +257,23 @@ class ImportTests(unittest.TestCase):
              patch.object(database_writer, "calculate_next_version", return_value=2):
             self.assertEqual(database_writer.write_to_mapot_hesder("test.sde", "42", 1, "test.dwg"), 11)
         self.assertEqual(cursor.insertRow.call_args.args[0][5], 2)
+
+
+class ConfigTests(unittest.TestCase):
+    def test_ppr_and_prod_use_distinct_sql_connections(self):
+        config = load_module("config")
+        ppr = config.ENVIRONMENTS["ppr"]
+        prod = config.ENVIRONMENTS["prod"]
+
+        self.assertNotEqual(ppr["SQL_CONNECTION_STRING"], prod["SQL_CONNECTION_STRING"])
+        self.assertEqual(
+            config.SQL_CONNECTIONS_BY_SDE[ppr["SDE_CONNECTION"]],
+            ppr["SQL_CONNECTION_STRING"],
+        )
+        self.assertEqual(
+            config.SQL_CONNECTIONS_BY_SDE[prod["SDE_CONNECTION"]],
+            prod["SQL_CONNECTION_STRING"],
+        )
 
 
 if __name__ == "__main__":

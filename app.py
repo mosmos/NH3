@@ -25,8 +25,6 @@ from config import (
     CHELKOT_SQL_DATABASE,
     CHELKOT_SQL_SERVER,
     CHELKOT_SQL_TABLE,
-    DB_PASSWORD,
-    DB_USER,
     DWG_ROOT,
     SDE_CONNECTION,
 )
@@ -144,11 +142,11 @@ class ProcessResponse(BaseModel):
     message: str
 
 
-def _check_sql_connection(sde_connection: str, db_user: str = DB_USER, db_password: str = DB_PASSWORD) -> dict:
+def _check_sql_connection(sde_connection: str) -> dict:
     try:
-        conn_str = get_connection_string_from_sde(sde_connection, db_user, db_password)
+        conn_str = get_connection_string_from_sde(sde_connection)
         if not conn_str:
-            raise RuntimeError("Could not build connection string from SDE file")
+            raise RuntimeError("Could not find a configured SQL connection for SDE file")
         conn = pyodbc.connect(conn_str, timeout=5)
         conn.close()
         return {"ok": True}
