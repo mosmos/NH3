@@ -1,14 +1,19 @@
 import arcpy
 import time
 import pandas as pd
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from config import AGS_REST_SOURCE, SDE_CONNECTION, SDE_DATABASE
 
 # === CONFIGURE ===
-sde_connection = r"SDE_730_3.sde"
-table_name = "db730_3.DBO.nh_tg_hesderim_mutsaot"
+sde_connection = SDE_CONNECTION
+table_name = f"{SDE_DATABASE}.DBO.nh_tg_hesderim_mutsaot"
 layerA_path = f"{sde_connection}\\{table_name}"
 query = "ms_gush_hesder = 80116 and version = 0"
 
-layerB = r"https://dgt-ags02/arcgis/rest/services/WM/IView2WM/MapServer/524"
+layerB = AGS_REST_SOURCE
 
 # Unique ID field names
 # Layer A: ms_gush_hesder + ms_chelka_hesder

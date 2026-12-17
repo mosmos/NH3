@@ -14,6 +14,12 @@ pyodbc_stub.connect = MagicMock()
 config_stub = types.ModuleType("config")
 config_stub.DB_USER = "test"
 config_stub.DB_PASSWORD = "test"
+config_stub.SDE_CONNECTION = "test.sde"
+config_stub.CHELKOT_SQL_SERVER = "test-server"
+config_stub.CHELKOT_SQL_DATABASE = "test-db"
+config_stub.CHELKOT_SQL_TABLE = "dbo.test"
+config_stub.CHELKOT_DB_USER = "test"
+config_stub.CHELKOT_DB_PASSWORD = "test"
 
 
 def load_module(name):

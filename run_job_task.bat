@@ -12,13 +12,13 @@ if not exist "%PYTHON_EXE%" (
   exit /b 1
 )
 
-"%PYTHON_EXE%" "%~dp0run_job.py"
+"%PYTHON_EXE%" "%~dp0test_run_job.py"
 set "EXIT_CODE=%ERRORLEVEL%"
 
 if not "%EXIT_CODE%"=="0" (
-  echo ERROR: run_job.py failed with exit code %EXIT_CODE%
+  echo ERROR: test_run_job.py failed with exit code %EXIT_CODE%
   exit /b %EXIT_CODE%
 )
 
-echo SUCCESS: run_job.py completed.
+echo SUCCESS: test_run_job.py completed.
 exit /b 0

@@ -207,4 +207,5 @@ def discard_staged_rows(sde_connection: str, id_teina: int) -> None:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    update_status_teina(sde_connection=r"SDE_730_3.sde", id_teina=3, status_value=4)
+    from config import SDE_CONNECTION
+    update_status_teina(sde_connection=SDE_CONNECTION, id_teina=3, status_value=4)

@@ -8,6 +8,14 @@ from typing import Dict, List, Optional
 import arcpy
 import pyodbc
 from database_updater import STAGING_VERSION, discard_staged_rows, promote_staged_versions
+from config import (
+    CHELKOT_DB_PASSWORD,
+    CHELKOT_DB_USER,
+    CHELKOT_SQL_DATABASE,
+    CHELKOT_SQL_SERVER,
+    CHELKOT_SQL_TABLE,
+    SDE_CONNECTION,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -303,7 +311,7 @@ def dissolve_and_write_hesder_boundary(
     valid_pairs: List[Dict],
     id_teina: Optional[int],
     k_sug_mapa: int,
-    sde_connection: str = "SDE_730_3.sde",
+    sde_connection: str = SDE_CONNECTION,
 ) -> bool:
     logger.info("Dissolving %s polygon(s) into hesder boundary", len(poly_dict))
     try:
@@ -467,12 +475,12 @@ def process_dwg_to_sde(
     dwg_path: str,
     id_hesder: str,
     k_sug_mapa: int,
-    sde_connection: str = "SDE_730_3.sde",
-    chelkot_sql_server: str = "dgd-sde02",
-    chelkot_sql_database: str = "db720",
-    chelkot_sql_table: str = "dbo.KD_TG_CHELKOT",
-    chelkot_db_user: str = "reader",
-    chelkot_db_password: str = "reader",
+    sde_connection: str = SDE_CONNECTION,
+    chelkot_sql_server: str = CHELKOT_SQL_SERVER,
+    chelkot_sql_database: str = CHELKOT_SQL_DATABASE,
+    chelkot_sql_table: str = CHELKOT_SQL_TABLE,
+    chelkot_db_user: str = CHELKOT_DB_USER,
+    chelkot_db_password: str = CHELKOT_DB_PASSWORD,
     id_teina: Optional[int] = None,
 ) -> bool:
     logger.info("DWG-to-SDE start — dwg=%s id_hesder=%s k_sug_mapa=%s", dwg_path, id_hesder, k_sug_mapa)
@@ -546,4 +554,4 @@ def process_dwg_to_sde(
 
 
 if __name__ == "__main__":
-    raise SystemExit("Run run_job.py to create a submission before processing a DWG.")
+    raise SystemExit("Run test_run_job.py to create a submission before processing a DWG.")

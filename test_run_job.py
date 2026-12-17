@@ -1,5 +1,5 @@
 """
-One-off script to run the full DWG→SDE workflow without starting the API server.
+One-off test job to run the full DWG→SDE workflow without starting the API server.
 """
 import importlib
 import logging

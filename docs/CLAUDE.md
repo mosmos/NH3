@@ -81,6 +81,21 @@ Must be run under the ArcGIS Pro Python environment:
 C:\Program Files\ArcGIS\Pro\bin\Python\envs\arcgispro-py3\python.exe
 ```
 
+## Submitting a One-Off Job
+
+`test_run_job.py` runs the workflow directly. To submit the same kind of job through
+the running API instead, use `test_run_job_api.py`:
+
+```powershell
+python test_run_job_api.py --id-hesder 102030 --k-sug-mapa 2 --dwg-file-name 80117.dwg
+```
+
+The script sends `POST /api/process-dwg`; the API resolves the DWG filename
+under its configured environment's `DWG_ROOT`. The default API URL is
+`http://127.0.0.1:8009` and can be overridden with `--base-url` or the
+`NH_API_BASE_URL` environment variable. Submitting a job performs real writes
+to the environment configured on the API server.
+
 ---
 
 ## Domain Vocabulary
@@ -262,7 +277,7 @@ Direct ODBC connection (pyodbc). Used only for the status UPDATE to avoid SDE ed
 
 | Item | Location | Value |
 |---|---|---|
-| Destination SDE connection file | `config.py` | `SDE_730_3.sde` (relative path — must be next to `app.py`) |
+| Destination SDE connection file | `config.py` | PPR: `SDE_TEST01_730_3_ppr.sde`; PROD: `SDE01_730_3_prod.sde` |
 | Chelkot source | `config.py` | Direct SQL (pyodbc), no `.sde` file: `CHELKOT_SQL_SERVER`/`CHELKOT_SQL_DATABASE`/`CHELKOT_SQL_TABLE` |
 | Python executable | `config.py` | `C:\Program Files\ArcGIS\Pro\bin\Python\envs\arcgispro-py3\python.exe` |
 | DB credentials | `database_updater.py` | `UID=nh; PWD=nh` (hardcoded) |
