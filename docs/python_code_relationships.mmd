@@ -1,0 +1,58 @@
+flowchart LR
+    Client["HTTP client"] -->|"POST /api/process-dwg"| App["app.py<br/>FastAPI entry point"]
+
+    subgraph Entrypoints["Python entry points"]
+        App
+        RunJob["run_job.py<br/>One-off command-line runner"]
+    end
+
+    subgraph Core["Application modules"]
+        Config["config.py<br/>Paths, credentials, SQL settings"]
+        Writer["database_writer.py<br/>Create and verify submission"]
+        Parcel["parcel_writer.py<br/>DWG processing and spatial writes"]
+        Updater["database_updater.py<br/>Status updates and version bump"]
+    end
+
+    App -->|"imports settings"| Config
+    App -->|"write_to_mapot_hesder"| Writer
+    App -->|"process_dwg_to_sde"| Parcel
+    App -->|"update_status_teina"| Updater
+    App -->|"verify_inserted_record"| Writer
+
+    RunJob -->|"imports settings"| Config
+    RunJob -->|"write_to_mapot_hesder"| Writer
+    RunJob -->|"process_dwg_to_sde"| Parcel
+    RunJob -->|"update_status_teina"| Updater
+
+    Parcel -->|"bump_spatial_versions"| Updater
+    Updater -->|"imports settings"| Config
+
+    subgraph External["External systems and files"]
+        SDE[("SDE_730_3.sde<br/>SQL Server geodatabase")]
+        DWG["DWG files<br/>C1602_1 polygons<br/>C1603_1 points"]
+        Chelkot[("Chelkot SQL Server<br/>KD_TG_CHELKOT")]
+    end
+
+    Writer -->|"arcpy.da insert/search"| SDE
+    Parcel -->|"arcpy MakeFeatureLayer/Search/Insert"| DWG
+    Parcel -->|"arcpy.da writes"| SDE
+    Parcel -->|"pyodbc reads Shape and WKT"| Chelkot
+    Updater -->|"pyodbc status and version updates"| SDE
+
+    subgraph Tables["SDE tables and feature classes"]
+        Submission["dbo.nh_t_teinat_mapot_hesder"]
+        ParcelFC["DBO.NH_TG_HESDERIM_MUTSAOT"]
+        Boundary["DBO.NH_TG_HESDERIM"]
+        Shuma["DBO.NH_TG_HESDER_MUTSAOT_SHUMA"]
+    end
+
+    SDE --> Submission
+    SDE --> ParcelFC
+    SDE --> Boundary
+    SDE --> Shuma
+
+    Parcel -.->|"writes parcels"| ParcelFC
+    Parcel -.->|"writes dissolved boundary"| Boundary
+    Parcel -.->|"writes overlap rows"| Shuma
+    Writer -.->|"creates submission row"| Submission
+    Updater -.->|"updates status/version"| Submission

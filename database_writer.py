@@ -18,8 +18,7 @@ def calculate_next_id_teina(
         table_path = f"{sde_connection}\\{table_name}"
 
         if not arcpy.Exists(table_path):
-            logger.error("Table does not exist: %s", table_path)
-            return 1
+            raise RuntimeError(f"Table does not exist: {table_path}")
 
         max_id = 0
         with arcpy.da.SearchCursor(table_path, ["id_teina"]) as cursor:
@@ -33,7 +32,7 @@ def calculate_next_id_teina(
 
     except Exception as e:
         logger.error("Error calculating id_teina: %s\n%s", e, traceback.format_exc())
-        return 1
+        raise
 
 
 def calculate_next_version(
@@ -46,8 +45,7 @@ def calculate_next_version(
         table_path = f"{sde_connection}\\{table_name}"
 
         if not arcpy.Exists(table_path):
-            logger.error("Table does not exist: %s", table_path)
-            return 1
+            raise RuntimeError(f"Table does not exist: {table_path}")
 
         where_clause = f"id_hesder = {int(id_hesder)} AND k_sug_mapa = {k_sug_mapa}"
         max_version = 0
@@ -65,7 +63,7 @@ def calculate_next_version(
 
     except Exception as e:
         logger.error("Error calculating version: %s\n%s", e, traceback.format_exc())
-        return 1
+        raise
 
 
 def write_to_mapot_hesder(
@@ -89,10 +87,9 @@ def write_to_mapot_hesder(
         new_version = calculate_next_version(sde_connection, id_hesder, k_sug_mapa, table_name)
         now = datetime.now()
 
-        # version=0 means "current" (rolling-zero, same as spatial tables).
-        # real_version holds the permanent chronological counter (1, 2, 3…).
+        # A submission becomes current only when its spatial rows are promoted.
         fields = ["id_teina", "id_hesder", "k_sug_mapa", "dwg_path", "k_status_teina", "version", "tr_version"]
-        values = [new_id_teina, int(id_hesder), k_sug_mapa, dwg_path, 1, 0, now]
+        values = [new_id_teina, int(id_hesder), k_sug_mapa, dwg_path, 1, new_version, now]
 
         if "real_version" in table_fields:
             fields.append("real_version")

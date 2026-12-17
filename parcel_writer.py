@@ -7,7 +7,7 @@ from typing import Dict, List, Optional
 
 import arcpy
 import pyodbc
-from database_updater import bump_spatial_versions
+from database_updater import STAGING_VERSION, discard_staged_rows, promote_staged_versions
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +64,7 @@ def read_chelkot_from_sql(
             })
     except pyodbc.Error as e:
         logger.error("[SQL] Error reading chelkot from %s.%s: %s\n%s", server, database, e, traceback.format_exc())
-        return []
+        raise
     finally:
         if conn:
             conn.close()
@@ -217,7 +217,7 @@ def validate_polygon_point_pairs(
         logger.warning(err)
 
     logger.info("Validation result: %s valid pair(s), %s error(s)", len(valid_pairs), len(errors))
-    return valid_pairs
+    return [] if errors else valid_pairs
 
 
 def write_parcels_to_SDE(
@@ -251,6 +251,7 @@ def write_parcels_to_SDE(
                     "Error inserting parcel gush=%s chelka=%s: %s\n%s",
                     pair.get("gush"), pair.get("parcel_name"), e, traceback.format_exc(),
                 )
+                raise
 
 
 def get_id_teina_from_database(
@@ -290,10 +291,8 @@ def get_next_version(
     id_hesder: str,
     k_sug_mapa: int,
 ) -> int:
-    # New features are always written as version=0 (rolling-zero pattern).
-    # The caller must bump any existing version=0 rows first via
-    # database_updater.bump_spatial_versions() before calling write functions.
-    logger.info("Next version for id_hesder=%s k_sug_mapa=%s: 0 (current)", id_hesder, k_sug_mapa)
+    """Return the version assigned to spatial rows after successful promotion."""
+    logger.info("Live version for id_hesder=%s k_sug_mapa=%s: 0", id_hesder, k_sug_mapa)
     return 0
 
 
@@ -369,13 +368,15 @@ def write_shuma_intersections(
         return False
 
     lyr_a = f"parcel_{uuid.uuid4().hex[:8]}"
-    arcpy.management.MakeFeatureLayer(parcel_fc, lyr_a, f"id_teina = {id_teina}")
+    arcpy.management.MakeFeatureLayer(
+        parcel_fc, lyr_a, f"id_teina = {int(id_teina)} AND version = {version}"
+    )
     logger.info("Processing id_teina=%s", id_teina)
     count_a = int(arcpy.management.GetCount(lyr_a)[0])
     if count_a == 0:
-        logger.warning("No SDE parcels found for id_teina=%s — skipping shuma step", id_teina)
+        logger.error("No SDE parcels found for id_teina=%s", id_teina)
         arcpy.management.Delete(lyr_a)
-        return True
+        return False
     logger.info("Layer A: %s SDE parcel(s)", count_a)
 
     parcels_a = []
@@ -432,10 +433,6 @@ def write_shuma_intersections(
 
     logger.info("Computed %s overlapping pair(s)", len(results))
 
-    # --- Step 5: insert new rows as version=0 ---
-    # Old version=0 SHUMA rows for this (id_hesder, k_sug_mapa) were already
-    # bumped to their historical version by bump_spatial_versions() earlier
-    # in process_dwg_to_sde(), before this job's new features were written.
     insert_fields = [
         "id_teina",
         "id_hesder", "k_sug_mapa", "version",
@@ -476,12 +473,14 @@ def process_dwg_to_sde(
     chelkot_sql_table: str = "dbo.KD_TG_CHELKOT",
     chelkot_db_user: str = "reader",
     chelkot_db_password: str = "reader",
+    id_teina: Optional[int] = None,
 ) -> bool:
     logger.info("DWG-to-SDE start — dwg=%s id_hesder=%s k_sug_mapa=%s", dwg_path, id_hesder, k_sug_mapa)
+    if id_teina is None:
+        logger.error("A submission id_teina is required for safe spatial processing")
+        return False
+    staging_started = False
     try:
-        id_teina = get_id_teina_from_database(sde_connection, id_hesder, k_sug_mapa)
-        version = get_next_version(sde_connection, id_hesder, k_sug_mapa)
-
         polygons = read_dwg_polygons(dwg_path)
         if not polygons:
             logger.error("No polygons found in DWG")
@@ -500,19 +499,15 @@ def process_dwg_to_sde(
             logger.error("No valid polygon-point pairs")
             return False
 
-        # Promote any existing version=0 rows to their real historical version
-        # before writing the new features as version=0.
-        bump_spatial_versions(sde_connection, id_hesder, k_sug_mapa, current_id_teina=id_teina)
-
+        staging_started = True
         parcel_layer = f"{sde_connection}\\DBO.NH_TG_HESDERIM_MUTSAOT"
-        write_parcels_to_SDE(parcel_layer, id_hesder, k_sug_mapa, version, dwg_path, valid_pairs, id_teina)
+        write_parcels_to_SDE(parcel_layer, id_hesder, k_sug_mapa, STAGING_VERSION, dwg_path, valid_pairs, id_teina)
 
         success = dissolve_and_write_hesder_boundary(
-            poly_dict, id_hesder, version, valid_pairs, id_teina, k_sug_mapa, sde_connection
+            poly_dict, id_hesder, STAGING_VERSION, valid_pairs, id_teina, k_sug_mapa, sde_connection
         )
         if not success:
-            logger.error("Failed to write hesder boundary")
-            return False
+            raise RuntimeError("Failed to write hesder boundary")
 
         # Drop arcpy's cached SDE connection: prior edit cursors closed their
         # server-side session, and reusing the cached connection for the
@@ -529,26 +524,26 @@ def process_dwg_to_sde(
             chelkot_db_password,
             id_hesder,
             k_sug_mapa,
-            version,
+            STAGING_VERSION,
             id_teina,
         )
         if not shuma_success:
-            logger.error("Chelkot overlap calculation failed")
-            return False
+            raise RuntimeError("Chelkot overlap calculation failed")
 
-        logger.info("DWG-to-SDE completed — id_hesder=%s version=%s", id_hesder, version)
+        promote_staged_versions(sde_connection, id_hesder, k_sug_mapa, id_teina, len(valid_pairs))
+        staging_started = False
+        logger.info("DWG-to-SDE completed — id_hesder=%s version=0", id_hesder)
         return True
 
     except Exception as e:
         logger.error("Error in process_dwg_to_sde: %s\n%s", e, traceback.format_exc())
+        if staging_started:
+            try:
+                discard_staged_rows(sde_connection, id_teina)
+            except Exception:
+                logger.exception("Failed to discard staged rows for id_teina=%s; manual cleanup is required", id_teina)
         return False
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
-    success = process_dwg_to_sde(
-        dwg_path=r"C:\DEV\NH_HESDER\CAD_FILES\9003.dwg",
-        id_hesder="10101",
-        k_sug_mapa=1,
-        sde_connection="SDE_730_3.sde",
-    )
+    raise SystemExit("Run run_job.py to create a submission before processing a DWG.")

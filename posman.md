@@ -49,6 +49,13 @@ Response:
 
 `k_status_teina`: 1 = Started, 4 = Completed Successfully, 5 = Error
 
+The tracking `version` is the submission's chronological version until its
+spatial data is successfully promoted. Once promoted, it is `0` (current).
+Spatial rows are staged at `version = -1`; consumers must query `version = 0`.
+Failed jobs attempt to remove their staged rows. If cleanup fails or the process
+crashes, inspect the logs and remove orphaned `-1` rows for that `id_teina`
+only after confirming the job is no longer running.
+
 ---
 
 ## 4) Postman collection setup

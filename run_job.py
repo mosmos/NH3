@@ -68,6 +68,7 @@ def main():
             chelkot_sql_table=CHELKOT_SQL_TABLE,
             chelkot_db_user=CHELKOT_DB_USER,
             chelkot_db_password=CHELKOT_DB_PASSWORD,
+            id_teina=new_id_teina,
         )
     except Exception as exc:
         import traceback
