@@ -98,6 +98,34 @@ to the environment configured on the API server.
 
 ---
 
+## Checking a Submission
+
+Run with ArcGIS Pro Python to see the latest 10 submissions (highest IDs first).
+Select a submission to load its matching rows in the other three tables:
+
+```powershell
+& "C:\Program Files\ArcGIS\Pro\bin\Python\envs\arcgispro-py3\python.exe" query_teina.py
+```
+
+To inspect an older submission, enter its ID in the window or pass it directly:
+
+```powershell
+& "C:\Program Files\ArcGIS\Pro\bin\Python\envs\arcgispro-py3\python.exe" query_teina.py 42
+```
+
+The Tkinter window shows all four tables together, including staged and historical
+versions. For an entered ID outside the latest 10, the submission appears in the
+row details area. Scroll the tables and select a row to see its full values. Add `--console` to print
+the results in the terminal instead; wide tables are split into column groups
+with matching row numbers.
+The script uses the active environment from `config.py`; add `--environment ppr`
+or `--environment prod` to select another configured SDE connection. It is
+read-only and omits geometry, blob, and raster fields. A zero row count in the
+shuma table can mean there were no overlaps. Staged rows from failed jobs may
+already have been deleted.
+
+---
+
 ## Domain Vocabulary
 
 | Term | Meaning |
