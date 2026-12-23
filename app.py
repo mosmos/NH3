@@ -4,11 +4,12 @@ Run: uvicorn app:app --host 0.0.0.0 --port 8000
 """
 import importlib
 import logging
+import ntpath
 import os
 import time
 import traceback
 from datetime import date
-from typing import Optional
+from typing import Literal, Optional
 
 import pyodbc
 from fastapi import FastAPI, HTTPException, Request
@@ -19,15 +20,7 @@ import parcel_writer
 
 importlib.reload(parcel_writer)
 
-from config import (
-    CHELKOT_DB_PASSWORD,
-    CHELKOT_DB_USER,
-    CHELKOT_SQL_DATABASE,
-    CHELKOT_SQL_SERVER,
-    CHELKOT_SQL_TABLE,
-    DWG_ROOT,
-    SDE_CONNECTION,
-)
+from config import ACTIVE_ENVIRONMENT_NAME, ENVIRONMENTS
 from database_updater import get_connection_string_from_sde, update_status_teina
 from database_writer import verify_inserted_record, write_to_mapot_hesder
 
@@ -180,18 +173,24 @@ def _check_dwg_root(path: str) -> dict:
 
 
 @app.get("/health")
-def health():
+def health(env: Literal["ppr", "prod"] = ACTIVE_ENVIRONMENT_NAME):
+    settings = ENVIRONMENTS[env]
     checks = {
-        "sql_server": _check_sql_connection(SDE_CONNECTION),
-        "chelkot_sql_server": _check_direct_sql_connection(CHELKOT_SQL_SERVER, CHELKOT_SQL_DATABASE, CHELKOT_DB_USER, CHELKOT_DB_PASSWORD),
-        "dwg_folder": _check_dwg_root(DWG_ROOT),
+        "sql_server": _check_sql_connection(settings["SDE_CONNECTION"]),
+        "chelkot_sql_server": _check_direct_sql_connection(
+            settings["CHELKOT_SQL_SERVER"], settings["CHELKOT_SQL_DATABASE"],
+            settings["CHELKOT_DB_USER"], settings["CHELKOT_DB_PASSWORD"],
+        ),
+        "dwg_folder": _check_dwg_root(settings["DWG_ROOT"]),
     }
     status = "ok" if all(c["ok"] for c in checks.values()) else "degraded"
-    return {"status": status, "checks": checks}
+    return {"environment": env, "status": status, "checks": checks}
 
 
 @app.post("/api/process-dwg", response_model=ProcessResponse)
-def process_dwg(req: ProcessRequest):
+def process_dwg(req: ProcessRequest, env: Literal["ppr", "prod"] = ACTIVE_ENVIRONMENT_NAME):
+    settings = ENVIRONMENTS[env]
+    sde_connection = settings["SDE_CONNECTION"]
     # --- input validation ---
     try:
         int(req.id_hesder)
@@ -201,18 +200,25 @@ def process_dwg(req: ProcessRequest):
     if req.k_sug_mapa not in (0, 1, 2):
         raise HTTPException(status_code=422, detail="k_sug_mapa must be 0, 1, or 2")
 
-    dwg_path = os.path.join(DWG_ROOT, req.dwg_file_name)
+    if (
+        not req.dwg_file_name
+        or req.dwg_file_name in (".", "..")
+        or ntpath.basename(req.dwg_file_name) != req.dwg_file_name
+    ):
+        raise HTTPException(status_code=422, detail="dwg_file_name must be a filename, not a path")
+
+    dwg_path = os.path.join(settings["DWG_ROOT"], req.dwg_file_name)
     if not os.path.exists(dwg_path):
         raise HTTPException(status_code=422, detail=f"DWG file not found: {dwg_path}")
 
     logger.info(
-        "Starting job — app_version=%s id_hesder=%s k_sug_mapa=%s dwg=%s",
-        __VERSION__, req.id_hesder, req.k_sug_mapa, dwg_path,
+        "Starting job — app_version=%s env=%s id_hesder=%s k_sug_mapa=%s dwg=%s",
+        __VERSION__, env, req.id_hesder, req.k_sug_mapa, dwg_path,
     )
 
     # --- insert submission record (status=1 Started) ---
     new_id_teina = write_to_mapot_hesder(
-        sde_connection=SDE_CONNECTION,
+        sde_connection=sde_connection,
         id_hesder=req.id_hesder,
         k_sug_mapa=req.k_sug_mapa,
         dwg_path=dwg_path,
@@ -229,12 +235,12 @@ def process_dwg(req: ProcessRequest):
             dwg_path=dwg_path,
             id_hesder=req.id_hesder,
             k_sug_mapa=req.k_sug_mapa,
-            sde_connection=SDE_CONNECTION,
-            chelkot_sql_server=CHELKOT_SQL_SERVER,
-            chelkot_sql_database=CHELKOT_SQL_DATABASE,
-            chelkot_sql_table=CHELKOT_SQL_TABLE,
-            chelkot_db_user=CHELKOT_DB_USER,
-            chelkot_db_password=CHELKOT_DB_PASSWORD,
+            sde_connection=sde_connection,
+            chelkot_sql_server=settings["CHELKOT_SQL_SERVER"],
+            chelkot_sql_database=settings["CHELKOT_SQL_DATABASE"],
+            chelkot_sql_table=settings["CHELKOT_SQL_TABLE"],
+            chelkot_db_user=settings["CHELKOT_DB_USER"],
+            chelkot_db_password=settings["CHELKOT_DB_PASSWORD"],
             id_teina=new_id_teina,
         )
     except Exception as exc:
@@ -245,11 +251,11 @@ def process_dwg(req: ProcessRequest):
             new_id_teina,
             full_trace,
         )
-        update_status_teina(SDE_CONNECTION, new_id_teina, 5, error_msg=sql_error_msg)
+        update_status_teina(sde_connection, new_id_teina, 5, error_msg=sql_error_msg)
         raise HTTPException(status_code=500, detail=f"DWG processing error: {sql_error_msg}")
 
     if success:
-        update_status_teina(SDE_CONNECTION, new_id_teina, 4)
+        update_status_teina(sde_connection, new_id_teina, 4)
         logger.info("Job completed — id_teina=%s", new_id_teina)
         return ProcessResponse(
             success=True,
@@ -259,7 +265,7 @@ def process_dwg(req: ProcessRequest):
 
     err_msg = "DWG processing failed — see server logs for details"
     logger.error("DWG processing failed for id_teina=%s: %s", new_id_teina, err_msg)
-    update_status_teina(SDE_CONNECTION, new_id_teina, 5, error_msg=err_msg)
+    update_status_teina(sde_connection, new_id_teina, 5, error_msg=err_msg)
     return ProcessResponse(
         success=False,
         id_teina=new_id_teina,
@@ -268,14 +274,15 @@ def process_dwg(req: ProcessRequest):
 
 
 @app.get("/api/status/{id_teina}")
-def get_status(id_teina: int):
-    record = verify_inserted_record(SDE_CONNECTION, id_teina)
+def get_status(id_teina: int, env: Literal["ppr", "prod"] = ACTIVE_ENVIRONMENT_NAME):
+    record = verify_inserted_record(ENVIRONMENTS[env]["SDE_CONNECTION"], id_teina)
     if record is None:
         raise HTTPException(status_code=404, detail=f"No record for id_teina={id_teina}")
 
     status_text = {1: "Job Started", 4: "Completed Successfully", 5: "Error"}
     status_val = record.get("k_status_teina")
     return {
+        "environment": env,
         "id_teina": id_teina,
         "k_status_teina": status_val,
         "status_text": status_text.get(status_val, str(status_val)),

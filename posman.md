@@ -1,23 +1,37 @@
 # Postman Guide - NH DWG to SDE Service
 
-Base URL: `http://localhost:8009/process-dwg`  
-Remote via IIS: `http://dgtagsteumppr/process-dwg` or `https://dgtagsteumppr/process-dwg`
+Base URL: `http://localhost:8009`
+
+Target remote PPR base URL: `https://dgtagsteumppr/process-dwg` (IIS routing
+must be configured before this URL works).
+
+See the [integration guide](docs/API_INTEGRATION.md) for the full API contract.
 
 ---
 
 ## 1) Health check
 
-`GET http://localhost:8009/process-dwg/health`
+`GET http://localhost:8009/health`
 
 ```json
-{ "status": "ok" }
+{
+  "status": "ok",
+  "checks": {
+    "sql_server": { "ok": true },
+    "chelkot_sql_server": { "ok": true },
+    "dwg_folder": { "ok": true }
+  }
+}
 ```
+
+Check the JSON status: a degraded response also uses HTTP 200.
 
 ---
 
 ## 2) Process DWG
 
-`POST http://localhost:8009/process-dwg/api/process-dwg`  
+`POST http://localhost:8009/api/process-dwg`
+
 Header: `Content-Type: application/json`
 
 ```json
@@ -37,14 +51,16 @@ Response:
 { "success": true, "id_teina": 12345, "message": "Processing completed successfully" }
 ```
 
+Processing failures may also return HTTP 200 with `success: false`.
+
 ---
 
 ## 3) Check job status
 
-`GET http://localhost:8009/process-dwg/api/status/{id_teina}`
+`GET http://localhost:8009/api/status/{id_teina}`
 
 ```json
-{ "id_teina": 12345, "k_status_teina": 6, "status_text": "Completed Successfully" }
+{ "id_teina": 12345, "k_status_teina": 4, "status_text": "Completed Successfully" }
 ```
 
 `k_status_teina`: 1 = Started, 4 = Completed Successfully, 5 = Error
@@ -60,7 +76,7 @@ only after confirming the job is no longer running.
 
 ## 4) Postman collection setup
 
-Create collection **NH DWG to SDE** with variable `baseUrl = http://localhost:8009/process-dwg`
+Create collection **NH DWG to SDE** with variable `baseUrl = http://localhost:8009`
 
 - `GET {{baseUrl}}/health`
 - `POST {{baseUrl}}/api/process-dwg`
@@ -73,6 +89,6 @@ Create collection **NH DWG to SDE** with variable `baseUrl = http://localhost:80
 | Error | Cause |
 |---|---|
 | Connection refused | Service not running or wrong port |
-| 422 dwg_path not found | Path not reachable from server; check share permissions |
+| 422 DWG file not found | File not reachable from server; check filename and share permissions |
 | 500 internal error | Check `logs\` folder for ArcPy/DB details |
 

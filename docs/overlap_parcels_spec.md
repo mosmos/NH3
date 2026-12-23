@@ -7,7 +7,7 @@ Describes how `write_shuma_intersections()` in [parcel_writer.py](parcel_writer.
 | Source | Table / Layer | Filter |
 |---|---|---|
 | Layer A — this job's parcels | `SDE_730_3.sde` → `DBO.NH_TG_HESDERIM_MUTSAOT` | `id_teina = <current job>` |
-| Layer B — cadastral parcels | Direct SQL (pyodbc) → `dgd-sde02`.`db720`.`KD_TG_CHELKOT` | `ms_gush IN (<gush values from layer A>)` |
+| Layer B — cadastral parcels | Direct SQL (pyodbc) → `dgt-sde02`.`db720`.`dbo.KD_TG_CHELKOT_BAALUT` (PPR) or `dbo.KD_TG_CHELKOT` (production) | Intersects the bounding envelope of layer A |
 
 Layer A is read into memory using `arcpy.da.SearchCursor` with spatial reference **EPSG:2039** (Israeli TM Grid). Layer B is read directly over SQL — its `Shape` column (SQL Server geometry) is converted to WKT with `Shape.STAsText()` and turned into an arcpy geometry with `arcpy.FromWKT(wkt, spatial_reference)`, using the same EPSG:2039 spatial reference — so areas and geometries are directly comparable.
 
@@ -15,7 +15,7 @@ Layer A is read into memory using `arcpy.da.SearchCursor` with spatial reference
 
 1. Build feature layer A, filtered to the current `id_teina`. If empty, skip the step (return success, nothing to do).
 2. Pull layer A's geometries, gush values, and areas into memory, then release the SDE feature layer.
-3. Query the chelkot source over SQL for all rows where `ms_gush` matches one of layer A's gush values (`read_chelkot_from_sql()` in [parcel_writer.py](parcel_writer.py)).
+3. Query the chelkot source over SQL for rows intersecting layer A's bounding envelope (`read_chelkot_from_sql()` in [parcel_writer.py](parcel_writer.py)).
 4. For every pair `(A, B)`:
    - Skip if `A.geom.disjoint(B.geom)` is `True`.
    - Compute `overlap_geom = A.geom.intersect(B.geom, 4)` (dimension `4` = polygon/area intersection).

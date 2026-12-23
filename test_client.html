@@ -148,13 +148,18 @@
   <div class="server-row">
     <div>
       <label>Base URL</label>
-      <input type="text" id="baseUrl" value="https://dgtagsteumppr/process-dwg" />
+      <input type="text" id="baseUrl" value="https://dgtagsteumppr.tlv.gov.il/process-dwg" />
     </div>
     <button class="btn-neutral" onclick="healthCheck()">
       <span id="healthSpinner" style="display:none" class="spinner"></span>
       Health check
     </button>
   </div>
+  <label for="environment">Environment</label>
+  <select id="environment" onchange="environmentChanged()">
+    <option value="ppr">PPR (test)</option>
+    <option value="prod">PROD (production data)</option>
+  </select>
   <div class="result" id="healthResult"></div>
 </div>
 
@@ -178,7 +183,7 @@
   </div>
 
   <label>dwg_file_name (filename only — server resolves full path)</label>
-  <input type="text" id="dwg_file_name" value="C:\DEV\NH_HESDER_3\CAD_FILES\80115.dwg" placeholder="e.g. 80115.dwg" />
+  <input type="text" id="dwg_file_name" placeholder="e.g. 80115.dwg" />
 
   <label>mishtamesh (username)</label>
   <input type="text" id="mishtamesh" placeholder="e.g. ZIBI" />
@@ -219,6 +224,18 @@
     return document.getElementById('baseUrl').value.replace(/\/$/, '');
   }
 
+  function apiUrl(path, env) {
+    return `${base()}${path}?env=${encodeURIComponent(env)}`;
+  }
+
+  function environmentChanged() {
+    clearAutoPoll();
+    document.getElementById('id_teina').value = '';
+    document.getElementById('healthResult').style.display = 'none';
+    document.getElementById('submitResult').style.display = 'none';
+    document.getElementById('statusResult').style.display = 'none';
+  }
+
   function show(id, text, cls) {
     const el = document.getElementById(id);
     el.textContent = text;
@@ -238,13 +255,19 @@
 
   // ── Health check ──────────────────────────────────────────────────────────
   async function healthCheck() {
+    const env = document.getElementById('environment').value;
     spin('healthSpinner', true);
     try {
-      const { ok, status, body } = await safeFetch(`${base()}/health`);
-      const cls = ok ? 'ok' : 'error';
-      show('healthResult', `HTTP ${status}\n${JSON.stringify(body, null, 2)}`, cls);
+      const { ok, status, body } = await safeFetch(apiUrl('/health', env));
+      if (document.getElementById('environment').value !== env) return;
+      const verified = body.environment === env;
+      const cls = ok && verified && body.status === 'ok' ? 'ok' : 'error';
+      const warning = ok && !verified ? '\nEnvironment not verified. Update and restart the service.' : '';
+      show('healthResult', `HTTP ${status}\n${JSON.stringify(body, null, 2)}${warning}`, cls);
     } catch (e) {
-      show('healthResult', `Network error: ${e.message}`, 'error');
+      if (document.getElementById('environment').value === env) {
+        show('healthResult', `Network error: ${e.message}`, 'error');
+      }
     } finally {
       spin('healthSpinner', false);
     }
@@ -258,6 +281,7 @@
     const k_sug_mapa   = parseInt(document.getElementById('k_sug_mapa').value);
     const dwg_file_name = document.getElementById('dwg_file_name').value.trim();
     const mishtamesh   = document.getElementById('mishtamesh').value.trim();
+    const env = document.getElementById('environment').value;
 
     if (!id_hesder || !dwg_file_name) {
       show('submitResult', 'id_hesder and dwg_file_name are required.', 'error');
@@ -269,10 +293,17 @@
 
     spin('submitSpinner', true);
     document.getElementById('submitBtn').disabled = true;
-    show('submitResult', 'Submitting…', 'info');
+    document.getElementById('environment').disabled = true;
+    show('submitResult', `Submitting to ${env}…`, 'info');
 
     try {
-      const { ok, status, body } = await safeFetch(`${base()}/api/process-dwg`, {
+      const health = await safeFetch(apiUrl('/health', env));
+      if (!health.ok || health.body.environment !== env) {
+        show('submitResult', `Cannot verify ${env} environment. Update and restart the service before submitting.`, 'error');
+        return;
+      }
+
+      const { ok, status, body } = await safeFetch(apiUrl('/api/process-dwg', env), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -284,7 +315,7 @@
       if (body.id_teina) {
         document.getElementById('id_teina').value = body.id_teina;
         if (document.getElementById('autoPoll').checked && body.success) {
-          startAutoPoll(body.id_teina);
+          startAutoPoll(body.id_teina, env);
         }
       }
     } catch (e) {
@@ -292,11 +323,12 @@
     } finally {
       spin('submitSpinner', false);
       document.getElementById('submitBtn').disabled = false;
+      document.getElementById('environment').disabled = false;
     }
   }
 
   // ── Status check ─────────────────────────────────────────────────────────
-  async function checkStatus(silent) {
+  async function checkStatus(silent, env = document.getElementById('environment').value) {
     const id = document.getElementById('id_teina').value;
     if (!id) {
       if (!silent) show('statusResult', 'Enter an id_teina first.', 'error');
@@ -306,7 +338,13 @@
     if (!silent) spin('statusSpinner', true);
 
     try {
-      const { ok, status, body } = await safeFetch(`${base()}/api/status/${id}`);
+      const { ok, status, body } = await safeFetch(apiUrl(`/api/status/${id}`, env));
+      if (document.getElementById('environment').value !== env) return;
+      if (ok && body.environment !== env) {
+        show('statusResult', `Cannot verify ${env} environment. Update and restart the service.`, 'error');
+        clearAutoPoll();
+        return;
+      }
 
       const statusCode = body.k_status_teina;
       const pill = statusCode === 4 ? 'pill-4' : statusCode === 5 ? 'pill-5' : 'pill-1';
@@ -323,17 +361,19 @@ ${JSON.stringify(body, null, 2)}`;
       if (statusCode === 4 || statusCode === 5) clearAutoPoll();
 
     } catch (e) {
-      show('statusResult', `Network error: ${e.message}`, 'error');
-      clearAutoPoll();
+      if (document.getElementById('environment').value === env) {
+        show('statusResult', `Network error: ${e.message}`, 'error');
+        clearAutoPoll();
+      }
     } finally {
       if (!silent) spin('statusSpinner', false);
     }
   }
 
-  function startAutoPoll(id_teina) {
+  function startAutoPoll(id_teina, env) {
     clearAutoPoll();
-    show('statusResult', `Polling for id_teina=${id_teina}…`, 'info');
-    pollTimer = setInterval(() => checkStatus(true), 3000);
+    show('statusResult', `Polling ${env} for id_teina=${id_teina}…`, 'info');
+    pollTimer = setInterval(() => checkStatus(true, env), 3000);
   }
 
   function clearAutoPoll() {

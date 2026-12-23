@@ -25,8 +25,7 @@ def _build_sql_connection_string(server, database, user, password):
         f"UID={user};PWD={password};"
     )
 
-# Set the active environment here. Change this single value to move the app
-# and scripts between PPR and production.
+# Default environment for API requests without env and for scripts.
 ACTIVE_ENVIRONMENT_NAME = "ppr"
 API_BASE_URL = os.getenv("NH_API_BASE_URL", "http://127.0.0.1:8009").rstrip("/")
 
@@ -41,7 +40,7 @@ ENVIRONMENTS = {
         "DB_PASSWORD": _environment_credential("ppr", "DB_PASSWORD"),
         "CHELKOT_SQL_SERVER": "dgt-sde02",
         "CHELKOT_SQL_DATABASE": "db720",
-        "CHELKOT_SQL_TABLE": "dbo.KD_TG_CHELKOT",
+        "CHELKOT_SQL_TABLE": "dbo.KD_TG_CHELKOT_BAALUT",
         "CHELKOT_DB_USER": _environment_credential("ppr", "CHELKOT_DB_USER"),
         "CHELKOT_DB_PASSWORD": _environment_credential("ppr", "CHELKOT_DB_PASSWORD"),
         "AGS_REST_SOURCE": r"https://dgt-ags02/arcgis/rest/services/WM/IView2WM/MapServer/524",

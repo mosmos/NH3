@@ -17,7 +17,7 @@ C:\Program Files\ArcGIS\Pro\bin\Python\envs\arcgispro-py3\python.exe
 ```
 
 If ArcGIS Pro is installed elsewhere, update `PYTHON_EXE` in
-`run_service.bat` (and `restart_service.bat`) to the target interpreter path.
+`run_service.bat` and `$pythonExe` in `restart_service.ps1` to the target interpreter path.
 Do not install a standalone Python in place of ArcGIS Pro Python.
 
 Install the 64-bit Microsoft ODBC Driver 17 for SQL Server. The application uses
@@ -58,8 +58,9 @@ Open `config.py` on the target computer and verify these settings:
   from the target computer.
 
 The service needs credentials for both the selected SDE database and the
-`KD_TG_CHELKOT` SQL source. Configure these as Windows environment variables for
-the Windows account that will run the service:
+cadastral SQL source (`dbo.KD_TG_CHELKOT_BAALUT` for PPR and
+`dbo.KD_TG_CHELKOT` for production). Configure these as Windows environment
+variables for the Windows account that will run the service:
 
 ```text
 NH_PPR_DB_USER
@@ -96,8 +97,8 @@ python -m pip install fastapi uvicorn pyodbc
 where python
 ```
 
-Use the `python.exe` path shown by `where python` to change `PYTHON_EXE` in both
-`run_service.bat` and `restart_service.bat`. The ODBC Driver 17 is a separate
+Use the `python.exe` path shown by `where python` to change `PYTHON_EXE` in
+`run_service.bat` and `$pythonExe` in `restart_service.ps1`. The ODBC Driver 17 is a separate
 Windows installation; installing the `pyodbc` Python package does not install
 that driver. If you choose not to clone, run the `pip install` command in the
 ArcGIS Pro Python Command Prompt with its default environment active, and keep
@@ -153,8 +154,13 @@ The launcher writes console output to `logs\service_console.log`; application
 logs are also written under `logs`. If startup fails, check those logs, confirm
 port `8009` is not already in use, and verify the Python path and imports.
 
-To stop or restart the service, run `stop_service.bat` or `restart_service.bat`
-from the project folder. These scripts stop the process listening on port `8009`.
+To restart the service, run `restart_service.bat` from the project folder.
+It asks for confirmation before stopping the identified service process. If it
+cannot stop or identify the port owner, it reports the PID so you can inspect it
+in Task Manager. Restarting interrupts active jobs. Restart logs are written to
+new `service-*.out.log` and `service-*.err.log` files under `logs`.
+
+To stop the service without restarting, run `stop_service.bat`.
 
 ## 6. Allow Access from Other Computers (Optional)
 
